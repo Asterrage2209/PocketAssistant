@@ -5,6 +5,12 @@ The AI model (Gemma 4 E2B) runs on the phone using LiteRT-LM, so requests are no
 
 This is an internship prototype, not a production app.
 
+## Download
+
+**[Download the latest APK](../../releases/latest)** (debug build).
+
+The APK does not include the AI model. After installing it, open the app once, then copy the model using steps 3 to 5 under [Setup](#setup). This needs a computer with `adb` and USB debugging.
+
 ## Features
 
 | Category | Examples |
