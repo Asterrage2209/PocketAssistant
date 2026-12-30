@@ -71,13 +71,13 @@ class NotesTools(
     private fun clean(list: String) = list.trim().lowercase().removeSuffix(" list").ifEmpty { "to-do" }
 
     private fun load(name: String): List<String> {
-        val array = JSONArray(prefs.getString(name, "[]"))
+        val array = JSONArray(Vault.open(prefs.getString(name, "[]")!!))
         return List(array.length()) { array.getString(it) }
     }
 
     private fun save(name: String, items: List<String>) {
         if (items.isEmpty()) prefs.edit().remove(name).apply()
-        else prefs.edit().putString(name, JSONArray(items).toString()).apply()
+        else prefs.edit().putString(name, Vault.seal(JSONArray(items).toString())).apply()
     }
 
     private fun result(message: String): Map<String, String> {

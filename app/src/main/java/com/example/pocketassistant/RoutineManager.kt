@@ -77,7 +77,7 @@ class RoutineManager(
                 val saved = steps.toList()
                 state.update {
                     it.copy(pending = Pending("Save routine \"$name\" with ${saved.size} steps?") {
-                        prefs.edit().putString(name, JSONArray(saved).toString()).apply()
+                        prefs.edit().putString(name, Vault.seal(JSONArray(saved).toString())).apply()
                         recording = null
                         say("Saved. Say start routine $name")
                     })
@@ -95,7 +95,7 @@ class RoutineManager(
 
     private fun run(name: String) {
         val saved = prefs.getString(name, null) ?: return say("No routine called $name")
-        val array = JSONArray(saved)
+        val array = JSONArray(Vault.open(saved))
         state.update { it.copy(routine = RoutineStatus(name), pending = null) }
         job = scope.launch {
             for (i in 0 until array.length()) {

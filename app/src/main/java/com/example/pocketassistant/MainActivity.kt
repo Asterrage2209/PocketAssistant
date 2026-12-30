@@ -9,6 +9,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -22,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -37,25 +39,33 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        requestPermissions(
-            arrayOf(
-                Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.READ_CONTACTS,
-                Manifest.permission.CALL_PHONE, Manifest.permission.READ_CALL_LOG,
-                Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR,
-                Manifest.permission.SEND_SMS, Manifest.permission.READ_SMS, Manifest.permission.ACCESS_COARSE_LOCATION,
-                Manifest.permission.ACCESS_FINE_LOCATION
-            ), 1
-        )
+        Vault.migrate(this)
         setContent {
             val colors = if (isSystemInDarkTheme()) dynamicDarkColorScheme(this)
             else dynamicLightColorScheme(this)
-            MaterialTheme(colors) { Surface(Modifier.fillMaxSize()) { ChatScreen() } }
+            val prefs = getSharedPreferences("ui", MODE_PRIVATE)
+            var screen by rememberSaveable {
+                mutableStateOf(if (prefs.getBoolean("seen", false)) "chat" else "access")
+            }
+            BackHandler(screen != "chat") { screen = "chat" }
+            MaterialTheme(colors) {
+                Surface(Modifier.fillMaxSize()) {
+                    when (screen) {
+                        "access" -> PermissionsScreen {
+                            prefs.edit().putBoolean("seen", true).apply()
+                            screen = "chat"
+                        }
+                        "history" -> HistoryScreen { screen = "chat" }
+                        else -> ChatScreen(onOpen = { screen = it })
+                    }
+                }
+            }
         }
     }
 }
 
 @Composable
-fun ChatScreen(vm: ChatViewModel = viewModel()) {
+fun ChatScreen(vm: ChatViewModel = viewModel(), onOpen: (String) -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var input by remember { mutableStateOf("") }
@@ -63,6 +73,7 @@ fun ChatScreen(vm: ChatViewModel = viewModel()) {
     var heard by remember { mutableStateOf(false) }
     var voiceNote by remember { mutableStateOf("") }
     val list = rememberLazyListState()
+    val speaker = rememberSpeaker()
 
     val speechIntent = remember {
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
@@ -101,6 +112,7 @@ fun ChatScreen(vm: ChatViewModel = viewModel()) {
     }
 
     fun listen() {
+        speaker.stop()
         voiceNote = ""
         if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             (context as ComponentActivity).requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 2)
@@ -129,8 +141,18 @@ fun ChatScreen(vm: ChatViewModel = viewModel()) {
             TextButton(onClick = { vm.newChat() }, enabled = state.ready) { Text("New chat") }
         }
 
+        Row {
+            TextButton(onClick = { onOpen("history") }) { Text("History") }
+            TextButton(onClick = { onOpen("access") }) { Text("Permissions") }
+        }
+
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            items(state.chat) { Bubble(it) }
+            items(state.chat) { item ->
+                Row(verticalAlignment = Alignment.Bottom) {
+                    Box(Modifier.weight(1f)) { Bubble(item) }
+                    if (item.kind == Kind.BOT) SpeakButton(speaker, item.text)
+                }
+            }
         }
 
         if (state.chat.isEmpty()) {
@@ -204,6 +226,10 @@ fun ChatScreen(vm: ChatViewModel = viewModel()) {
 
 @Composable
 private fun Bubble(item: ChatItem) {
+    if (item.kind == Kind.ACTION) {
+        ActionCard(item.text)
+        return
+    }
     val c = MaterialTheme.colorScheme
     val color = when (item.kind) {
         Kind.USER -> c.primaryContainer

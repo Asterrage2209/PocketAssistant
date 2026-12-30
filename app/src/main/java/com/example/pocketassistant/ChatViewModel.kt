@@ -48,8 +48,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(ChatState())
     val state = _state.asStateFlow()
 
-    private fun addItem(kind: Kind, text: String) =
+    private fun addItem(kind: Kind, text: String) {
+        if (kind == Kind.ACTION) History.add(getApplication<Application>(), text)
         _state.update { it.copy(chat = it.chat + ChatItem(kind, text)) }
+    }
 
     // Streams the model's words into the latest assistant bubble
     private fun addReply(chunk: String) = _state.update {

@@ -33,8 +33,8 @@ class EmergencyHelper(
 
     fun handle(text: String): Boolean {
         if (trigger.matches(text)) {
-            val number = prefs.getString("number", null)
-            if (number == null) ask() else alert(prefs.getString("name", number)!!, number)
+            val number = prefs.getString("number", null)?.let(Vault::open)
+            if (number == null) ask() else alert(Vault.open(prefs.getString("name", number)!!), number)
             return true
         }
         if (change.matches(text)) {
@@ -66,7 +66,7 @@ class EmergencyHelper(
         val (name, number) = found[0]
         choosing = false
         confirm("Save $name ($number) as emergency contact? Saying \"emergency\" will then send your location and call them without asking.") {
-            prefs.edit().putString("name", name).putString("number", number).apply()
+            prefs.edit().putString("name", Vault.seal(name)).putString("number", Vault.seal(number)).apply()
             log("Emergency contact saved. Say \"emergency\" to alert them")
         }
     }

@@ -20,7 +20,7 @@ class TravelTools(private val context: Context, private val log: (String) -> Uni
     private val places = context.getSharedPreferences("places", Context.MODE_PRIVATE)
     private fun key(name: String) = name.trim().lowercase().removePrefix("my ")
         .let { if (it == "work") "office" else it }
-    private fun resolve(place: String) = places.getString(key(place), null) ?: place
+    private fun resolve(place: String) = places.getString(key(place), null)?.let(Vault::open) ?: place
 
     @Tool(description = "Save the address of a named place such as home or office")
     fun savePlace(
@@ -32,7 +32,7 @@ class TravelTools(private val context: Context, private val log: (String) -> Uni
             val here = location() ?: return result("Location not available. Allow location and turn on GPS")
             value = "${here.latitude},${here.longitude}"
         }
-        places.edit().putString(key(name), value).apply()
+        places.edit().putString(key(name), Vault.seal(value)).apply()
         return result("Saved ${key(name)}: $value")
     }
 

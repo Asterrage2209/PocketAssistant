@@ -26,7 +26,7 @@ object Reminders {
     private fun prefs(c: Context) = c.getSharedPreferences("reminders", Context.MODE_PRIVATE)
 
     fun all(c: Context): List<Reminder> = prefs(c).all.values.map {
-        val j = JSONObject(it as String)
+        val j = JSONObject(Vault.open(it as String))
         Reminder(j.getInt("id"), j.getString("text"),
             LocalDateTime.parse(j.getString("start"), TIME_FORMAT), j.getString("repeat"))
     }.sortedBy { it.next() }
@@ -36,7 +36,7 @@ object Reminders {
         val r = Reminder(id, text, start, repeat)
         val json = JSONObject().put("id", id).put("text", text)
             .put("start", start.format(TIME_FORMAT)).put("repeat", repeat)
-        prefs(c).edit().putString("$id", json.toString()).apply()
+        prefs(c).edit().putString("$id", Vault.seal(json.toString())).apply()
         schedule(c, r)
         return r
     }
