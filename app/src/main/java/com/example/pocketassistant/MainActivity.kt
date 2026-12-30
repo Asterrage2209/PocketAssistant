@@ -3,7 +3,10 @@ package com.example.pocketassistant
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.speech.RecognitionSupport
+import android.speech.RecognitionSupportCallback
 import android.widget.Toast
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -45,18 +48,25 @@ class MainActivity : ComponentActivity() {
             else dynamicLightColorScheme(this)
             val prefs = getSharedPreferences("ui", MODE_PRIVATE)
             var screen by rememberSaveable {
-                mutableStateOf(if (prefs.getBoolean("seen", false)) "chat" else "access")
+                mutableStateOf(if (prefs.getBoolean("seen", false)) "home" else "access")
             }
-            BackHandler(screen != "chat") { screen = "chat" }
+            var start by rememberSaveable { mutableStateOf("") }
+            // Created here so the model starts loading on the home screen
+            val vm: ChatViewModel = viewModel()
+            val home = { screen = "home" }
+            BackHandler(screen != "home") { screen = "home" }
             MaterialTheme(colors) {
                 Surface(Modifier.fillMaxSize()) {
                     when (screen) {
                         "access" -> PermissionsScreen {
                             prefs.edit().putBoolean("seen", true).apply()
-                            screen = "chat"
+                            screen = "home"
                         }
-                        "history" -> HistoryScreen { screen = "chat" }
-                        else -> ChatScreen(onOpen = { screen = it })
+                        "history" -> HistoryScreen(home)
+                        "model" -> ModelScreen(vm, home)
+                        "data" -> DataScreen(vm, home)
+                        "chat" -> ChatScreen(vm, start, { start = "" }, home)
+                        else -> HomeScreen(vm, { screen = it }) { start = it; screen = "chat" }
                     }
                 }
             }
@@ -65,7 +75,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun ChatScreen(vm: ChatViewModel = viewModel(), onOpen: (String) -> Unit) {
+fun ChatScreen(vm: ChatViewModel, start: String, onStarted: () -> Unit, onHome: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var input by remember { mutableStateOf("") }
@@ -75,12 +85,15 @@ fun ChatScreen(vm: ChatViewModel = viewModel(), onOpen: (String) -> Unit) {
     val list = rememberLazyListState()
     val speaker = rememberSpeaker()
 
-    val speechIntent = remember {
+    val ui = remember { context.getSharedPreferences("ui", 0) }
+    var language by remember { mutableStateOf(ui.getString("voice", "en-IN")!!) }
+    val speechIntent = remember(language) {
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-IN")
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
             .putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
     }
+    val currentIntent by rememberUpdatedState(speechIntent)
     // On-device only, so audio is not sent to a server
     val recognizer = remember {
         if (SpeechRecognizer.isOnDeviceRecognitionAvailable(context))
@@ -97,8 +110,10 @@ fun ChatScreen(vm: ChatViewModel = viewModel(), onOpen: (String) -> Unit) {
             override fun onError(error: Int) {
                 listening = false
                 voiceNote = if (error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE) {
-                    recognizer.triggerModelDownload(speechIntent)
+                    recognizer.triggerModelDownload(currentIntent)
                     "Downloading the offline language pack. Try again shortly."
+                } else if (error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED) {
+                    "This language is not available offline on this phone"
                 } else "Didn't catch that (error $error)"
             }
             override fun onReadyForSpeech(b: Bundle?) {}
@@ -124,6 +139,31 @@ fun ChatScreen(vm: ChatViewModel = viewModel(), onOpen: (String) -> Unit) {
         }
     }
 
+    // Tells the user early whether the offline language pack is there
+    fun checkLanguage(intent: Intent, tag: String) {
+        voiceNote = ""
+        if (recognizer == null || Build.VERSION.SDK_INT < 33) return
+        recognizer.checkRecognitionSupport(intent, context.mainExecutor, object : RecognitionSupportCallback {
+            override fun onSupportResult(support: RecognitionSupport) {
+                fun has(list: List<String>) = list.any { it.startsWith(tag.take(2)) }
+                when {
+                    has(support.installedOnDeviceLanguages) -> voiceNote = ""
+                    has(support.supportedOnDeviceLanguages) || has(support.pendingOnDeviceLanguages) -> {
+                        recognizer.triggerModelDownload(intent)
+                        voiceNote = "Language pack needed. Allow the download, then try the mic"
+                    }
+                    else -> voiceNote = "This language is not available offline on this phone"
+                }
+            }
+            override fun onError(error: Int) { voiceNote = "Could not check this language" }
+        })
+    }
+
+    LaunchedEffect(start, state.ready) {
+        if (start.endsWith(" ")) { input = start; onStarted() }
+        else if (start.isNotEmpty() && state.ready) { vm.send(start); onStarted() }
+    }
+
     fun send(text: String) {
         vm.send(text); input = ""; heard = false
     }
@@ -141,9 +181,15 @@ fun ChatScreen(vm: ChatViewModel = viewModel(), onOpen: (String) -> Unit) {
             TextButton(onClick = { vm.newChat() }, enabled = state.ready) { Text("New chat") }
         }
 
-        Row {
-            TextButton(onClick = { onOpen("history") }) { Text("History") }
-            TextButton(onClick = { onOpen("access") }) { Text("Permissions") }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = onHome) { Text("⌂ Home") }
+            listOf("en-IN" to "English", "hi-IN" to "हिन्दी", "gu-IN" to "ગુજરાતી").forEach { (tag, label) ->
+                FilterChip(selected = language == tag, label = { Text(label) }, onClick = {
+                    language = tag
+                    ui.edit().putString("voice", tag).apply()
+                    checkLanguage(Intent(speechIntent).putExtra(RecognizerIntent.EXTRA_LANGUAGE, tag), tag)
+                })
+            }
         }
 
         LazyColumn(Modifier.weight(1f).fillMaxWidth(), list, verticalArrangement = Arrangement.spacedBy(8.dp)) {

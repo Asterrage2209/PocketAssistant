@@ -28,7 +28,8 @@ data class ChatState(
     val ready: Boolean = false,
     val chat: List<ChatItem> = emptyList(),
     val pending: Pending? = null,
-    val routine: RoutineStatus? = null
+    val routine: RoutineStatus? = null,
+    val setup: String = ""
 )
 
 private const val SYSTEM_PROMPT = """You are a phone assistant. Keep answers short.
@@ -45,7 +46,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     private var engine: Engine? = null
     private var conversation: Conversation? = null
 
-    private val _state = MutableStateFlow(ChatState())
+    private val _state = MutableStateFlow(ChatState(chat = ChatStore.load(app)))
     val state = _state.asStateFlow()
 
     private fun addItem(kind: Kind, text: String) {
@@ -109,6 +110,13 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     init {
+        // Save the chat shortly after it stops changing
+        viewModelScope.launch {
+            state.map { it.chat }.distinctUntilChanged().collectLatest {
+                delay(800)
+                ChatStore.save(app, it)
+            }
+        }
         Reminders.all(app).forEach { Reminders.schedule(app, it) }
         scope.launch { mutex.withLock { load() } }
     }
@@ -117,7 +125,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         val model = File(app.filesDir, "model.litertlm")
         if (!model.exists()) {
-            _state.value = ChatState(status = "Model file not found")
+            _state.update { it.copy(status = "Model file not found") }
             return
         }
         for ((name, backend) in listOf("GPU" to Backend.GPU(), "CPU" to Backend.CPU())) {
@@ -132,10 +140,10 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
                 e.initialize()
                 engine = e
                 conversation = newConversation(e)
-                _state.value = ChatState(status = "Ready on $name", ready = true)
+                _state.update { it.copy(status = "Ready on $name", ready = true) }
                 return
             } catch (ex: Exception) {
-                _state.value = ChatState(status = "$name failed: ${ex.message}")
+                _state.update { it.copy(status = "$name failed: ${ex.message}") }
             }
         }
     }
@@ -246,6 +254,60 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         RoutineManager(getApplication(), viewModelScope, _state) { step ->
             openRequest = null // one step's question must not leak into the next
             execute(step)
+        }
+    }
+
+    fun clearChat() = _state.update { it.copy(chat = emptyList()) }
+
+    // Copies the file the user picked into the app, then loads it
+    fun importModel(uri: Uri) {
+        if (_state.value.setup.startsWith("Copying")) return
+        _state.update { it.copy(setup = "Copying…", ready = false) }
+        viewModelScope.launch(Dispatchers.IO) {
+            val app = getApplication<Application>()
+            val temp = File(app.filesDir, "model.tmp")
+            val error = runCatching {
+                val name = app.contentResolver.query(uri, null, null, null, null)!!.use {
+                    it.moveToFirst()
+                    it.getString(it.getColumnIndexOrThrow("_display_name"))
+                }
+                require(name.endsWith(".litertlm") && "qualcomm" !in name.lowercase()) {
+                    "Pick gemma-4-E2B-it.litertlm"
+                }
+                require(app.filesDir.usableSpace > 3_500_000_000L) { "Not enough free space" }
+                app.contentResolver.openInputStream(uri)!!.use { input ->
+                    temp.outputStream().use { output ->
+                        val buffer = ByteArray(1 shl 20)
+                        var total = 0L
+                        while (true) {
+                            val n = input.read(buffer)
+                            if (n < 0) break
+                            output.write(buffer, 0, n)
+                            total += n
+                            _state.update { it.copy(setup = "Copying… ${total / 1_000_000} MB") }
+                        }
+                        require(total > 1_000_000_000L) { "The file is incomplete. Download it again" }
+                    }
+                }
+            }.exceptionOrNull()
+
+            if (error != null) temp.delete()
+            scope.launch {
+                mutex.withLock {
+                    if (error == null) {
+                        conversation?.close()
+                        engine?.close()
+                        conversation = null
+                        engine = null
+                        temp.renameTo(File(app.filesDir, "model.litertlm"))
+                        _state.update { it.copy(setup = "Loading model…") }
+                        load()
+                        _state.update { it.copy(setup = "") }
+                    } else _state.update {
+                        it.copy(setup = "Import failed: ${error.message}", ready = engine != null)
+                    }
+                }
+            }
         }
     }
 
