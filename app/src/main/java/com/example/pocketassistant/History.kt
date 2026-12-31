@@ -20,7 +20,7 @@ object History {
     private val actions = listOf(
         "Alarm request", "Timer", "Reminder ", "Deleted", "Added to", "Removed from", "Booked", "Moved",
         "Cancelled", "SMS to", "Opened", "Calling", "Flashlight", "Brightness set", "Phone set",
-        "Location SMS", "Draft to", "Saved", "Asked ", "Play Store", "Emergency contact saved"
+        "Location SMS", "Draft to", "Saved", "Asked ", "Play Store", "Searched the web", "Emergency contact saved"
     )
 
     private fun key(): SecretKey {

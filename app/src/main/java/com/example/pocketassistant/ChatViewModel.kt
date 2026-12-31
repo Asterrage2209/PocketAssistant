@@ -248,6 +248,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         }
     )
     private val apps = AppLauncher(app) { line -> addItem(Kind.ACTION, line) }
+    private val web = WebRouter(app) { line -> addItem(Kind.ACTION, line) }
     private val briefing = BriefingTools(app) { line -> addItem(Kind.ACTION, line) }
 
     val routines by lazy {
@@ -322,7 +323,7 @@ class ChatViewModel(app: Application) : AndroidViewModel(app) {
         // These run without the model
         val before = _state.value.chat
         addItem(Kind.USER, text)
-        if (emergency.handle(text) || briefing.handle(text) || apps.handle(text)) {
+        if (emergency.handle(text) || briefing.handle(text) || apps.handle(text) || web.handle(text)) {
             openRequest = null
             _state.update { it.copy(ready = true, status = "Done") }
             return

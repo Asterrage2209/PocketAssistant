@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.rememberScrollState
@@ -13,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import java.io.File
@@ -33,7 +35,12 @@ fun HomeScreen(vm: ChatViewModel, onPage: (String) -> Unit, onCommand: (String) 
     var sos by remember { mutableStateOf(false) }
 
     Column(Modifier.safeDrawingPadding().padding(16.dp)) {
-        Text("Pocket Assistant", style = MaterialTheme.typography.headlineMedium)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            // Same height as one line of the title
+            Image(painterResource(R.drawable.app_logo), null, Modifier.size(36.dp))
+            Spacer(Modifier.width(10.dp))
+            Text("Pocket Assistant", style = MaterialTheme.typography.headlineMedium)
+        }
         Text(state.status, style = MaterialTheme.typography.labelMedium)
         Button(
             onClick = { sos = true },

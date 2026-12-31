@@ -37,9 +37,31 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        FloatingBubble.hide()
+        AssistantNotification.hide(this)
+    }
+
+    // Leaving the app, including when a command opens another one
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations && !isFinishing) {
+            AssistantNotification.show(this)
+            FloatingBubble.show(this, ViewModelProvider(this)[ChatViewModel::class.java])
+        }
+    }
+
+    override fun onDestroy() {
+        FloatingBubble.hide()
+        AssistantNotification.hide(this)
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Vault.migrate(this)

@@ -9,7 +9,9 @@ import android.provider.Settings
 import android.app.NotificationManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.*
@@ -39,7 +41,9 @@ fun ActionCard(text: String) {
     }
     Card(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(12.dp)) {
-            Text(icon, style = MaterialTheme.typography.titleLarge)
+            // The app's own icon replaces the general gear symbol
+            if (icon == "⚙️") Image(painterResource(R.drawable.app_logo), null, Modifier.size(28.dp))
+            else Text(icon, style = MaterialTheme.typography.titleLarge)
             Spacer(Modifier.width(12.dp))
             Column {
                 Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary)
@@ -61,6 +65,7 @@ private val ACCESS = listOf(
     Access("Notification access", "Summarize messages, emails and alerts", settings = Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS),
     Access("Change settings", "Set screen brightness", settings = Settings.ACTION_MANAGE_WRITE_SETTINGS),
     Access("Do Not Disturb access", "Silence the phone", settings = Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS),
+    Access("Floating bubble", "Give commands while using other apps", settings = Settings.ACTION_MANAGE_OVERLAY_PERMISSION),
     Access("All files", "Find your documents and photos", settings = Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
 )
 
@@ -79,6 +84,7 @@ fun PermissionsScreen(onDone: () -> Unit) {
         Settings.ACTION_MANAGE_WRITE_SETTINGS -> Settings.System.canWrite(context)
         Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS ->
             context.getSystemService(NotificationManager::class.java).isNotificationPolicyAccessGranted
+        Settings.ACTION_MANAGE_OVERLAY_PERMISSION -> Settings.canDrawOverlays(context)
         else -> Environment.isExternalStorageManager()
     }
 
@@ -97,6 +103,7 @@ fun PermissionsScreen(onDone: () -> Unit) {
                         if (a.settings.isEmpty()) launcher.launch(a.permissions.toTypedArray())
                         else {
                             val needsPackage = a.settings == Settings.ACTION_MANAGE_WRITE_SETTINGS ||
+                                    a.settings == Settings.ACTION_MANAGE_OVERLAY_PERMISSION ||
                                     a.settings == Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION
                             context.startActivity(if (needsPackage) Intent(a.settings, own) else Intent(a.settings))
                         }
